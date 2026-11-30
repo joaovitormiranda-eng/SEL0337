@@ -28,14 +28,9 @@ GPIO34 é exclusivamente entrada. Não aplicar 5 V às GPIOs. As resistências s
 
 ## 2. Arquitetura FreeRTOS e critérios temporais
 
-```mermaid
-flowchart LR
-    P[Potenciômetro] --> A["Task ADC · Core 0 · prioridade 3"]
-    A --> Q["Fila FreeRTOS · 1 amostra"]
-    Q --> B["Task PWM · Core 1 · prioridade 1"]
-    B --> L[LED externo]
-    B --> S[Serial Monitor]
-```
+![Arquitetura: potenciômetro GPIO34, Task ADC, fila de uma amostra, Task PWM, LED GPIO25 e Serial Monitor](diagramas/arquitetura.svg)
+
+[Código-fonte do diagrama](diagramas/gerar_arquitetura.py) e [procedimento de reprodução](diagramas/README.md#diagrama-de-arquitetura).
 
 | Tarefa | Núcleo / prioridade | Ativação e prazo de referência | Consequência de atraso |
 |:--|:--:|:--|:--|
@@ -55,10 +50,10 @@ O [firmware completo e comentado](firmware_esp32/firmware_esp32.ino) foi preserv
 A configuração usa **ADC de 12 bits no GPIO34**, **PWM de 5 kHz e 8 bits no GPIO25** e serial em **115200 baud**. `adcToDuty()` implementa, para entradas `uint16_t`:
 
 $$
-D=\operatorname{round}\left(\frac{255\min(ADC,4095)}{4095}\right).
+D = \left\lfloor \frac{255 \times \min(ADC, 4095) + 2047}{4095} \right\rfloor
 $$
 
-O cálculo inteiro satura acima de 4095, arredonda e permanece em 0–255, sem overflow do intermediário de 32 bits. A linearidade digital não implica linearidade do ADC em volts ou da percepção de brilho.
+O mínimo satura a entrada em 4095; somar 2047 antes da divisão inteira implementa o arredondamento ao inteiro mais próximo. O resultado permanece em 0–255, sem overflow do intermediário de 32 bits. A linearidade digital não implica linearidade do ADC em volts ou da percepção de brilho.
 
 O código distingue as APIs LEDC 2.x/3.x. A compatibilidade **2.x foi inspecionada estaticamente, sem compilação**; a versão 3.3.12 foi compilada na auditoria. Nessa versão, a chamada de atenuação por pino ocorre antes da inicialização efetiva do canal no primeiro `analogRead()`, portanto não reconfigura o canal naquele momento. O funcionamento observado é compatível com o padrão `ADC_11db` do core; o firmware não foi alterado para modificar essa sequência.
 

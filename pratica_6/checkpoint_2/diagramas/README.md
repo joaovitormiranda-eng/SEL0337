@@ -19,3 +19,15 @@ pdftocairo -png -singlefile -r 300 "$diagramaTemp/esquema_eletrico.pdf" "$diagra
 ```
 
 Esse procedimento prevê apenas um PDF técnico intermediário na pasta temporária, não um relatório ou arquivo de submissão. Nenhum PDF foi gerado nesta revisão. Conferir visualmente os resultados antes de substituir SVG/PNG; versões de fontes e ferramentas podem impedir reprodução byte a byte.
+
+## Diagrama de arquitetura
+
+O [SVG da arquitetura](arquitetura.svg) incorporado ao README é gerado pelo [script Python](gerar_arquitetura.py), usando apenas a biblioteca padrão. O desenho monocromático usa posições fixas, texto vetorial e setas para representar as duas tarefas e a fila.
+
+**Procedimento executado e verificado com Python 3.11.9:** a partir deste diretório, executar:
+
+```powershell
+python gerar_arquitetura.py
+```
+
+O comando grava `arquitetura.svg` em UTF-8 com finais de linha LF. A geração repetida produziu o mesmo arquivo. Graphviz e Mermaid CLI não estavam disponíveis no ambiente; o script dispensa sua instalação.
