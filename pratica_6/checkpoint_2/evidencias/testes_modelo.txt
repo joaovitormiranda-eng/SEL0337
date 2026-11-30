@@ -1,0 +1,13 @@
+Testes complementares executados em computador, sem ESP32.
+Comando: python -m unittest discover -s testes -p test_*.py -v
+
+test_extremos (test_modelo.TesteModeloRTOS.test_extremos) ... ok
+test_invariantes_estruturais (test_modelo.TesteModeloRTOS.test_invariantes_estruturais) ... ok
+test_meio (test_modelo.TesteModeloRTOS.test_meio) ... ok
+test_sem_limite_excedido (test_modelo.TesteModeloRTOS.test_sem_limite_excedido) ... ok
+test_toda_faixa_12_bits (test_modelo.TesteModeloRTOS.test_toda_faixa_12_bits) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK
