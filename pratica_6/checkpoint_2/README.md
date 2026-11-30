@@ -28,9 +28,14 @@ GPIO34 é exclusivamente entrada. Não aplicar 5 V às GPIOs. As resistências s
 
 ## 2. Arquitetura FreeRTOS e critérios temporais
 
-![Arquitetura: potenciômetro GPIO34, Task ADC, fila de uma amostra, Task PWM, LED GPIO25 e Serial Monitor](diagramas/arquitetura.svg)
-
-[Código-fonte do diagrama](diagramas/gerar_arquitetura.py) e [procedimento de reprodução](diagramas/README.md#diagrama-de-arquitetura).
+```mermaid
+graph TD
+    P["Potenciometro GPIO34"] --> A["Task ADC - Core 0 - prioridade 3 - periodo 20 ms"]
+    A --> Q["Fila FreeRTOS - uma amostra"]
+    Q --> B["Task PWM - Core 1 - prioridade 1 - acionamento por evento"]
+    B --> L["LED GPIO25"]
+    B --> S["Serial Monitor"]
+```
 
 | Tarefa | Núcleo / prioridade | Ativação e prazo de referência | Consequência de atraso |
 |:--|:--:|:--|:--|
