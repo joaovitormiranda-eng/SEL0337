@@ -1,8 +1,6 @@
-# Prática 6 — Checkpoint 2 | FreeRTOS e ESP32 dual-core
+# Prática 6 — Checkpoint 2 | FreeRTOS e ESP32
 
-**SEL0337 — Projetos em Sistemas Embarcados · EESC/USP**  
-**Aplicação:** controle de intensidade luminosa de um LED por potenciômetro.  
-**Ensaio em hardware:** 30/11/2026.
+**SEL0337 — Projetos em Sistemas Embarcados · EESC/USP**
 
 | Integrante | NUSP |
 |:--|--:|
@@ -10,106 +8,134 @@
 | Fernando Shoji Ogusuku | 15636682 |
 | Eduardo Yumoto Carvalheira | 15636150 |
 
-> Firmware compilado, gravado e executado em ESP32 física. Os três níveis ADC/PWM e os núcleos foram confirmados por telemetria. As três capturas originais e as duas fotografias da montagem integram esta documentação.
-
 ## 1. Objetivo e montagem
 
-Demonstrar multitarefa, prioridades distintas, comunicação sincronizada e processamento em dois núcleos por meio do FreeRTOS. O potenciômetro fornece um sinal analógico; o ESP32 converte a leitura em duty cycle do PWM que aciona o LED externo.
+Controlar o brilho de um LED por potenciômetro, separando aquisição ADC e atuação PWM em duas tarefas FreeRTOS, uma em cada núcleo da ESP32. O ensaio em hardware foi realizado pelo grupo em **30/11/2026**.
 
-![Esquema elétrico de referência](diagramas/esquema_eletrico.png)
+<p align="center">
+  <img src="diagramas/esquema_eletrico.png" width="780" alt="Esquema CircuitikZ: potenciômetro em GPIO34 e LED com resistor série em GPIO25">
+</p>
 
-| Componente | Conexões |
+*Figura 1 — Esquema elétrico de referência. [Fonte CircuitikZ](diagramas/esquema_eletrico.tex), [SVG](diagramas/esquema_eletrico.svg) e [reprodução do esquema](diagramas/README.md).*
+
+| Componente | Ligação |
 |:--|:--|
-| Potenciômetro (referência: 10 kΩ) | Extremos em 3V3 e GND; cursor em GPIO34 (ADC1) |
-| LED e resistor (referência: 330 Ω) | GPIO25 → resistor → ânodo; cátodo → GND |
-| ESP32 DevKit V1 (ESP32-WROOM-32D) | Alimentação USB; GND comum |
+| Potenciômetro, referência de 10 kΩ | Terminais externos em 3V3 e GND; cursor em GPIO34 (ADC1) |
+| LED verde e resistor, referência de 330 Ω | GPIO25 → resistor → ânodo do LED; cátodo → GND |
+| ESP32 DevKit V1, referência ESP32-WROOM-32D | Alimentação USB e GND comum aos componentes |
 
-O GPIO34 é somente entrada. A alimentação do potenciômetro deve ser de 3,3 V; não aplicar 5 V às GPIOs. O resistor limita a corrente do LED. Os valores nominais dos componentes acima são os do esquema de referência.
+GPIO34 é exclusivamente entrada. Não aplicar 5 V às GPIOs. As resistências são **referências nominais, não medições**; o resistor série limita a corrente do LED.
 
-## 2. Arquitetura e critérios de tempo real
+## 2. Arquitetura FreeRTOS e critérios temporais
 
 ```mermaid
 flowchart LR
     P[Potenciômetro] --> A["Task ADC · Core 0 · prioridade 3"]
-    A --> Q["Queue · 1 elemento"]
+    A --> Q["Fila FreeRTOS · 1 amostra"]
     Q --> B["Task PWM · Core 1 · prioridade 1"]
     B --> L[LED externo]
     B --> S[Serial Monitor]
 ```
 
-| Critério | Task ADC (`taskAdc`) | Task PWM (`taskPwm`) |
-|:--|:--|:--|
-| Núcleo / prioridade | 0 / 3 | 1 / 1 |
-| Ativação | Periódica, 20 ms (50 Hz nominais) | Por chegada de amostra |
-| Prazo de referência | Próximo ciclo de 20 ms | Aplicar duty antes da próxima amostra |
-| Consequência do atraso | Irregularidade na aquisição | Atraso visual ou perda de amostra |
-| Mecanismo | `vTaskDelayUntil` | `xQueueReceive` bloqueante |
+| Tarefa | Núcleo / prioridade | Ativação e prazo de referência | Consequência de atraso |
+|:--|:--:|:--|:--|
+| `taskAdc()`: aquisição | 0 / 3 | Período de 20 ms (50 Hz nominais); concluir antes do próximo ciclo | Irregularidade da aquisição |
+| `taskPwm()`: atuação e telemetria | 1 / 1 | Receber a amostra e aplicar PWM antes da próxima aquisição | Resposta visual atrasada ou sobrescrita de amostra |
 
-A aquisição recebe prioridade maior por sua periodicidade e pela necessidade de preservar a cadência da leitura. A atuação espera dados e atualiza o LEDC (5 kHz, 8 bits); a telemetria é emitida aproximadamente a cada segundo. Como as duas tarefas estão fixadas em núcleos diferentes, a prioridade não implica preempção direta entre elas: influencia o escalonamento das tarefas elegíveis em cada núcleo.
+A aquisição tem maior prioridade para favorecer sua cadência. `xTaskCreatePinnedToCore()` fixa as tarefas em núcleos diferentes: as prioridades ordenam tarefas elegíveis em cada núcleo, sem preempção direta entre essas duas tarefas. As capturas confirmam os núcleos utilizados; **não demonstram experimentalmente preempção por prioridade**. Os prazos são metas de um sistema *soft real-time*, sem garantia de pior caso.
 
-A fila FreeRTOS contém uma amostra com leitura ADC, sequência, tick de aquisição e núcleo. `xQueueOverwrite` mantém o valor mais recente, e `xQueueReceive` copia o registro para a tarefa consumidora. Não há variável de amostra acessada simultaneamente sem sincronização, nem espera circular por mutexes de aplicação; evita-se a inversão de prioridade associada a esses mutexes. Uma fila cheia pode sobrescrever dados antigos deliberadamente.
+`vTaskDelayUntil()` usa uma referência temporal acumulada e `pdMS_TO_TICKS(20)`. No core 3.3.12 auditado, o tick é de 1 ms. A fila transfere por cópia ADC, sequência, tick após a leitura e núcleo da aquisição. `xQueueOverwrite()` mantém o registro mais recente; `xQueueReceive(..., portMAX_DELAY)` bloqueia a consumidora enquanto não há dados.
 
-A aplicação é de tempo real não crítico (*soft real-time*): atrasos degradam a resposta, mas não representam risco de segurança. Os prazos são metas de projeto; não foi demonstrada garantia de pior caso.
+A amostra não é compartilhada sem sincronização. O produtor não espera espaço na fila, e não existem mutexes de aplicação nem aquisição circular de recursos entre as tarefas; não foi identificado deadlock ou inversão de prioridade entre elas. Isso não constitui prova de ausência de bloqueios internos dos drivers. Uma consumidora atrasada pode perder registros sobrescritos deliberadamente.
 
-## 3. Firmware e comparação com Linux
+## 3. Implementação e comparação com Linux
 
-O [firmware completo e comentado](firmware_esp32/firmware_esp32.ino) é organizado nos blocos abaixo:
+O [firmware completo e comentado](firmware_esp32/firmware_esp32.ino) foi preservado após a validação física. `setup()` configura periféricos e verifica a criação da fila e das tarefas; falhas interrompem a inicialização, com PWM zerado quando aplicável. `taskAdc()` produz amostras; `taskPwm()` converte, atua e imprime telemetria aproximadamente a cada segundo. `configurePwm()` e `writePwm()` encapsulam LEDC; `loop()` permanece bloqueado, sem espera ocupada.
 
-| Bloco | Função |
+A configuração usa **ADC de 12 bits no GPIO34**, **PWM de 5 kHz e 8 bits no GPIO25** e serial em **115200 baud**. `adcToDuty()` implementa, para entradas `uint16_t`:
+
+$$
+D=\operatorname{round}\left(\frac{255\min(ADC,4095)}{4095}\right).
+$$
+
+O cálculo inteiro satura acima de 4095, arredonda e permanece em 0–255, sem overflow do intermediário de 32 bits. A linearidade digital não implica linearidade do ADC em volts ou da percepção de brilho.
+
+O código distingue as APIs LEDC 2.x/3.x. A compatibilidade **2.x foi inspecionada estaticamente, sem compilação**; a versão 3.3.12 foi compilada na auditoria. Nessa versão, a chamada de atenuação por pino ocorre antes da inicialização efetiva do canal no primeiro `analogRead()`, portanto não reconfigura o canal naquele momento. O funcionamento observado é compatível com o padrão `ADC_11db` do core; o firmware não foi alterado para modificar essa sequência.
+
+| Unidade de execução | Memória e contexto |
 |:--|:--|
-| `setup()` | Inicializa ADC (12 bits), LEDC, serial e fila; cria tasks com `xTaskCreatePinnedToCore` |
-| `taskAdc()` | Lê GPIO34, registra sequência e tick, publica a amostra a cada 20 ms |
-| `taskPwm()` | Recebe amostra, atualiza GPIO25 e calcula métricas de telemetria |
-| `adcToDuty()` | Converte ADC de 0–4095 para PWM de 0–255 com arredondamento inteiro |
-| `configurePwm()` / `writePwm()` | Compatibilidade condicional com Arduino-ESP32 2.x/3.x |
-| `loop()` | Cede processamento às tarefas da aplicação |
+| Task FreeRTOS | Pilha e contexto próprios; normalmente compartilha o espaço de endereçamento do firmware |
+| Processo Linux | Espaço de endereçamento próprio, com comunicação por IPC ou memória compartilhada explícita |
+| Thread Linux | Compartilha o espaço de endereçamento do processo, incluindo globais e heap; mantém pilha própria |
 
-O mapeamento é $D=\operatorname{round}(255\min(ADC,4095)/4095)$. O duty cresce monotonicamente com a leitura; isso não implica linearidade da percepção de brilho ou do ADC em volts.
+O FreeRTOS oferece escalonamento por prioridades e mecanismos como filas, mutexes e notificações. Linux também dispõe de afinidade, sincronização e políticas de tempo real; sua configuração convencional de propósito geral não implica garantia estrita de prazo. Nenhum desses sistemas garante deadlines apenas pela escolha do sistema operacional.
 
-No Linux convencional, processos possuem espaços de endereçamento próprios e threads de um mesmo processo compartilham memória. No FreeRTOS, tasks são unidades leves de execução, com pilha e prioridade próprias, normalmente no mesmo espaço de endereçamento do firmware. O escalonador preemptivo e a afinidade de núcleo facilitam controle temporal e paralelismo próximo ao hardware. O Linux de propósito geral não fornece, por padrão, garantia estrita de prazo; no RTOS, a garantia também depende de análise de carga, bloqueios e tempos de execução.
+São reservados 4.096 **bytes** de pilha por tarefa, além de outras alocações dinâmicas. Não foram medidos WCET, jitter, margem mínima de pilha ou pico de heap; não há comprovação formal de *hard real-time*.
 
-## 4. Reprodução e resultados experimentais
+## 4. Resultados e evidências experimentais
 
-Abrir o arquivo `.ino` na Arduino IDE com o pacote `esp32 by Espressif Systems`, selecionar `ESP32 Dev Module` e a porta USB serial da placa, compilar e gravar. Abrir o Serial Monitor em 115200 baud. Girar o potenciômetro e comparar as leituras nos três níveis. O procedimento completo está no [roteiro de laboratório](ROTEIRO_LABORATORIO.md).
-
-A compilação registrada utilizou 289.123 bytes de programa (22%) e 22.400 bytes de variáveis globais (6%). Após solução da conexão USB, o firmware foi gravado e a telemetria foi registrada na COM5.
-
-| Posição | ADC observado | PWM observado | Duty reportado |
+| Condição | ADC observado | PWM observado | Percentual reportado |
 |:--|--:|--:|--:|
 | Mínimo | 0 | 0/255 | 0% |
 | Intermediária | 1975–1999 | 123–124/255 | 48% |
 | Máximo | 4095 | 255/255 | 100% |
 
-Nos três registros enviados, a telemetria apresentou `core_ADC=0`, `core_PWM=1`, `amostras=50`, `perdidas=0` e `idade_max=0 ms`. A contagem de perdas é baseada em sequências entre relatórios (o primeiro relatório não contabiliza perdas anteriores). A idade é medida em ticks após a chamada de atualização PWM; zero indica ausência de diferença de tick detectada, não latência física nula. As capturas não demonstram jitter ou atendimento de todos os deadlines em pior caso.
+As três capturas registram **COM5**, **115200 baud**, `core_ADC=0`, `core_PWM=1`, `amostras=50`, `perdidas=0` e `idade_max=0 ms`. `amostras` conta registros recebidos por relatório. `perdidas` estima sobrescritas pelas sequências entre relatórios: **o primeiro relatório não contabiliza perdas anteriores**. O contador não mede atrasos de aquisição que não produziram amostras.
 
-![Serial Monitor no mínimo](evidencias/serial_minimo.png)
+A idade começa após `analogRead()` e termina após a chamada de atualização PWM. Zero indica ausência de diferença de tick detectada, **não latência física nula**. O percentual é truncado a partir de `100 × PWM / 255`. As observações não garantem ausência universal de perdas ou atendimento de todos os deadlines.
 
-*Figura 2 — Captura real: aquisição e atuação nos núcleos 0 e 1, sem perdas reportadas.*
+<table>
+  <tr>
+    <th width="50%">LED apagado — condição mínima</th>
+    <th width="50%">LED aceso — condição máxima</th>
+  </tr>
+  <tr>
+    <td align="center" valign="middle">
+      <a href="evidencias/montagem_led_apagado.jpeg"><img src="evidencias/montagem_led_apagado.jpeg" width="440" alt="Montagem com LED externo apagado"></a>
+    </td>
+    <td align="center" valign="middle">
+      <a href="evidencias/montagem_led_maximo.jpeg"><img src="evidencias/montagem_led_maximo.jpeg" width="440" alt="Montagem com LED verde aceso"></a>
+    </td>
+  </tr>
+</table>
 
-![Serial Monitor na posição intermediária](evidencias/serial_intermediario.png)
+*Figuras 2 e 3 — Fotografias horizontais da montagem nos estados extremos. Os valores numéricos vêm da telemetria; as fotografias não são medições fotométricas.*
 
-*Figura 3 — ADC entre 1975 e 1999; PWM de 123 a 124/255 (48% reportados).*
+![Serial no mínimo: ADC 0 e PWM 0/255](evidencias/serial_minimo.png)
 
-![Serial Monitor no máximo](evidencias/serial_maximo.png)
+*Figura 4 — Condição mínima, com 0% reportado.*
 
-*Figura 4 — ADC 4095; PWM 255/255 (100%).*
+![Serial intermediária: ADC 1975–1999 e PWM 123–124/255](evidencias/serial_intermediario.png)
 
-| LED apagado | LED no brilho máximo |
-|:--:|:--:|
-| <img src="evidencias/montagem_led_apagado.jpeg" width="250" alt="Montagem com LED apagado"> | <img src="evidencias/montagem_led_maximo.jpeg" width="440" alt="Montagem com LED verde aceso"> |
+*Figura 5 — Condição intermediária, com 48% reportados.*
 
-*Figuras 5 e 6 — Montagem real em protoboard; LED externo apagado e aceso no máximo, conforme ensaio do grupo. As fotos documentam os extremos; a condição intermediária é documentada pela telemetria.*
+![Serial no máximo: ADC 4095 e PWM 255/255](evidencias/serial_maximo.png)
 
-[Índice das evidências](evidencias/README.md) · [Relatório conciso (PDF, 3 páginas)](relatorio_pratica_6.pdf).
+*Figura 6 — Condição máxima, com 100% reportados.*
 
-## 5. Testes complementares e conclusão
+O [índice das evidências](evidencias/README.md) descreve os arquivos e o tratamento de apresentação e metadados das fotografias.
 
-A suíte [Python](testes/test_modelo.py) verifica os extremos, o ponto médio, a faixa completa de 4096 códigos ADC, monotonicidade, saturação e presença de símbolos estruturais FreeRTOS. Executada em computador durante o fechamento: **5 testes aprovados** ([log](evidencias/testes_modelo.txt)).
+## 5. Reprodução, testes e conclusão
+
+Na Arduino IDE, instalar `esp32 by Espressif Systems`, abrir o sketch, selecionar **ESP32 Dev Module** e a porta da placa, compilar e gravar. Para reproduzir o ambiente compilado na auditoria, selecionar o core **3.3.12**; isso não identifica a versão do ensaio histórico. Abrir o monitor em 115200 baud e variar o potenciômetro. O [roteiro de laboratório](ROTEIRO_LABORATORIO.md) detalha montagem e ensaio.
+
+| Registro de compilação | Ambiente | Programa | Variáveis globais |
+|:--|:--|--:|--:|
+| Histórico informado pelo grupo | Versão do toolchain não registrada; sem log de compilação no repositório | 289.123 bytes (22%) | 22.400 bytes (6%) |
+| Compilação independente da auditoria | Arduino CLI 1.6.0; core 3.3.12; ESP-IDF 5.5.5; GCC 14.2.0; `esp32:esp32:esp32` | 288.915 bytes (22%) | 22.400 bytes (6%) |
+
+A compilação independente terminou sem diagnósticos com `--warnings all`. Os valores globais não representam todo o consumo de memória em execução.
+
+Os [testes Python](testes/test_modelo.py) usam somente a biblioteca padrão. A suíte revisada compara os **4096 códigos ADC** com um oráculo racional exato independente, preserva extremos, ponto médio, monotonicidade e limites, e verifica a saturação nas **61.440 entradas restantes de `uint16_t`**. A inspeção estrutural exclui comentários e conteúdo de strings e verifica chamadas nos corpos das funções; não executa nem interpreta funcionalmente o C++.
+
+A partir de `checkpoint_2`:
 
 ```bash
-python -m unittest discover -s testes -p 'test_*.py' -v
+python -m unittest discover -s testes -p "test_*.py" -v
 ```
 
-Os testes locais não substituem o ensaio físico. A telemetria confirma o mapeamento e a execução multinúcleo conforme a arquitetura proposta. As fotografias confirmam visualmente o LED externo apagado e aceso no máximo; não constituem medição fotométrica. A aplicação demonstra a utilização de FreeRTOS com aquisição periódica, atuação por eventos e comunicação por fila em dois núcleos.
+O [registro histórico de cinco testes](evidencias/testes_modelo.txt) foi preservado. A [revalidação da suíte revisada](evidencias/testes_revisados.txt) registra **8 testes aprovados** e mutações exclusivamente em memória: o modelo em degraus é detectado pelo teste exato; o C++ que retorna sempre zero **não é detectado**, pois o modelo Python não executa essa função. Os testes não validam escalonamento ou comportamento físico.
 
-**Referências:** roteiro da Prática 6 (SEL0337); documentação [FreeRTOS](https://www.freertos.org/), [ESP-IDF FreeRTOS](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/system/freertos_idf.html), [ADC](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html) e [LEDC](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/ledc.html).
+O projeto atende aos requisitos funcionais do CP2: duas tarefas com prioridades distintas, afinidade de núcleo e comunicação sincronizada. A telemetria e as fotografias sustentam a conversão e a execução multicore observadas, dentro das limitações apresentadas.
+
+**Referências:** roteiro oficial da Prática 6, SEL0337/EESC-USP, páginas 7–8; [FreeRTOS](https://www.freertos.org/); [FreeRTOS na Espressif](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32/api-reference/system/freertos_idf.html); [ADC no Arduino-ESP32](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html); [LEDC e migração 2.x/3.x](https://docs.espressif.com/projects/arduino-esp32/en/latest/migration_guides/2.x_to_3.0.html); [fonte ADC do core 3.3.12](https://github.com/espressif/arduino-esp32/blob/3.3.12/cores/esp32/esp32-hal-adc.c); [threads no Linux](https://man7.org/linux/man-pages/man7/pthreads.7.html).

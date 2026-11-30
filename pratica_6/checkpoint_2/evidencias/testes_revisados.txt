@@ -1,0 +1,34 @@
+Revalidação da suíte revisada — 30/11/2026
+Ambiente: Python 3.11.9; biblioteca padrão; sem ESP32.
+Diretório: pratica_6/checkpoint_2
+Comando: python -m unittest discover -s testes -p "test_*.py" -v
+PYTHONDONTWRITEBYTECODE=1 para evitar caches no repositório.
+
+test_comunicacao_e_periodicidade (test_modelo.TesteModeloRTOS.test_comunicacao_e_periodicidade) ... ok
+test_extremos (test_modelo.TesteModeloRTOS.test_extremos) ... ok
+test_falhas_de_criacao (test_modelo.TesteModeloRTOS.test_falhas_de_criacao) ... ok
+test_invariantes_estruturais (test_modelo.TesteModeloRTOS.test_invariantes_estruturais) ... ok
+test_mapeamento_exato_12_bits (test_modelo.TesteModeloRTOS.test_mapeamento_exato_12_bits) ... ok
+test_meio (test_modelo.TesteModeloRTOS.test_meio) ... ok
+test_sem_limite_excedido (test_modelo.TesteModeloRTOS.test_sem_limite_excedido) ... ok
+test_toda_faixa_12_bits (test_modelo.TesteModeloRTOS.test_toda_faixa_12_bits) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.090s
+
+OK
+
+Mutações exclusivamente em memória, sem editar o firmware:
+1. Modelo Python em degraus: DETECTADA; 8 testes executados; 1 falha.
+   mutacao_modelo.TesteModeloRTOS.test_mapeamento_exato_12_bits
+   AssertionError: 0 != 1 : ADC=9
+2. Conversão C++ sempre retorna zero: NÃO DETECTADA; 8 testes aprovados.
+   Limitação: o modelo Python não executa a função C++; a inspeção estrutural não é teste funcional.
+3. Chamada xQueueOverwrite mantida somente em comentário: DETECTADA; 8 testes executados; 1 falha.
+   mutacao_modelo.TesteModeloRTOS.test_comunicacao_e_periodicidade
+   Comentários são excluídos antes da verificação das chamadas na tarefa.
+
+A inspeção textual não é um parser/preprocessador C++ nem prova de alcançabilidade ou execução.
+Compilação, escalonamento, temporização física e estados elétricos não são validados por esta suíte.
+O registro histórico de cinco testes permanece em testes_modelo.txt, sem alteração.
+SHA-256 do firmware antes/depois das mutações: 9b22ae67cd4b2e2468d1e7654107957191035a18b167d63f1b3518cf74c7919c

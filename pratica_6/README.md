@@ -1,7 +1,6 @@
 # Prática 6 — FreeRTOS e processamento multinúcleo no ESP32
 
-**Disciplina:** SEL0337 — Projetos em Sistemas Embarcados  
-**Tema:** sistemas operacionais de tempo real (RTOS), multitarefa, escalonamento e processamento dual-core
+**Disciplina:** SEL0337 — Projetos em Sistemas Embarcados, EESC/USP.
 
 | Integrante | NUSP |
 |:--|--:|
@@ -9,15 +8,10 @@
 | Fernando Shoji Ogusuku | 15636682 |
 | Eduardo Yumoto Carvalheira | 15636150 |
 
-## Checkpoints
+O **Checkpoint 1** é uma atividade introdutória de familiarização com FreeRTOS, tarefas e afinidade de núcleo, sem submissão separada, conforme as páginas 6 e 7 do roteiro.
 
-| Etapa | Escopo | Entrega |
-|:--|:--|:--|
-| **Checkpoint 1** | Familiarização: exemplos FreeRTOS, tasks e afinidade de núcleo | Não exige submissão |
-| **Checkpoint 2** | Aplicação própria com duas tasks, prioridades distintas, núcleos separados, teste em ESP32 e documentação | **Obrigatória** |
+O **Checkpoint 2** exige uma aplicação própria com duas tarefas principais, prioridades distintas, execução em núcleos separados, demonstração em hardware e documentação. O roteiro aceita a entrega por link do GitHub; o vídeo é opcional.
 
-**Projeto escolhido:** controle de luminosidade de um LED por PWM a partir de um potenciômetro, com aquisição ADC e atuação divididas em dois núcleos e comunicando-se por uma fila FreeRTOS.
+O projeto desenvolvido controla o brilho de um LED por potenciômetro, separando aquisição ADC e atuação PWM em duas tarefas comunicadas por fila. O grupo registrou fotografias e telemetria do ensaio em ESP32 de 30/11/2026.
 
-➡️ [Acessar código-fonte, esquema elétrico, documentação e protocolo de testes do CP2](checkpoint_2/README.md).
-
-> **Situação:** firmware validado em hardware, telemetria nos três níveis e fotografias da montagem registradas. [Relatório de 3 páginas](checkpoint_2/relatorio_pratica_6.pdf).
+[Acessar a documentação completa do Checkpoint 2](checkpoint_2/README.md), com código-fonte, esquema elétrico, resultados, evidências e instruções de reprodução.
