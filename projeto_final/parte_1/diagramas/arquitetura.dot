@@ -1,0 +1,23 @@
+digraph Crazyflie {
+ graph [rankdir=LR, bgcolor="transparent", pad="0.2", nodesep="0.35", ranksep="0.65", fontname="DejaVu Sans"];
+ node [shape=box, style="rounded,filled", fillcolor="#f8fafc", color="#52647a", fontcolor="#172638", fontname="DejaVu Sans", fontsize=11, margin="0.16,0.10"];
+ edge [color="#64748b", fontcolor="#64748b", fontname="DejaVu Sans", fontsize=9, arrowsize=0.65];
+
+ pc [label="PC / celular"];
+ nrf [label="nRF51822\nRádio e energia"];
+ stm [label="STM32F405RG\nFreeRTOS / controle de voo"];
+ imu [label="BMI088 / BMP388\nSensores inerciais e pressão"];
+ mem [label="EEPROM\n24AA64FT"];
+ mot [label="Drivers MOSFET\n4 motores CC"];
+ deck [label="Conector de expansão\nMódulos opcionais"];
+ power [label="Bateria LiPo / USB\nBQ24075 e reguladores"];
+
+ pc -> nrf [dir=both,label="Rádio / BLE"];
+ nrf -> stm [dir=both,label="UART / Syslink"];
+ imu -> stm [label="I²C"];
+ stm -> mem [dir=both,label="I²C"];
+ stm -> mot [label="PWM"];
+ stm -> deck [dir=both,label="I²C / SPI / UART / I/O"];
+ power -> nrf [label="Alimentação",style=dashed];
+ power -> stm [style=dashed];
+}
